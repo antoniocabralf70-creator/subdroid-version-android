@@ -1,3 +1,4 @@
+
 package com.subdroid
 
 import android.app.AlertDialog
@@ -11,127 +12,143 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import com.subdroid.core.compatibility.LaunchResult
-import com.subdroid.core.compatibility.NoCompatibilityLayer
-import com.subdroid.core.game_detector.GameDetector
-import com.subdroid.core.game_launcher.GameLauncher
-import com.subdroid.core.settings.SettingsStore
+import com.subdroid.core.compatibility.PEAnalyzer
 
 class MainActivity : ComponentActivity() {
 
-    private lateinit var settings: SettingsStore
-    private lateinit var statusView: TextView
-    private val compat = NoCompatibilityLayer()
+    private var gameUri: android.net.Uri? = null
+    private lateinit var status: TextView
 
-    private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri == null) return@registerForActivityResult
-        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        contentResolver.takePersistableUriPermission(uri, flags)
-        settings.gameTreeUri = uri
-        refreshStatus()
-        showReport(GameDetector.analyze(this, uri).toText())
-    }
+    private val picker =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+
+                contentResolver.takePersistableUriPermission(uri, flags)
+                gameUri = uri
+                status.text = "Pasta do jogo selecionada"
+                analyzeGame()
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        settings = SettingsStore(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setBackgroundColor(Color.parseColor("#0A1A2F"))
-            setPadding(48, 48, 48, 48)
+            gravity = Gravity.CENTER
+            setPadding(32, 32, 32, 32)
+            setBackgroundColor(Color.rgb(7, 20, 38))
         }
 
         root.addView(TextView(this).apply {
             text = "SUBDROID"
             textSize = 36f
-            setTextColor(Color.parseColor("#00E5FF"))
             gravity = Gravity.CENTER
+            setTextColor(Color.rgb(0, 229, 255))
         })
 
-        statusView = TextView(this).apply {
-            setTextColor(Color.parseColor("#8FB8D0"))
+        status = TextView(this).apply {
+            text = "Nenhum jogo selecionado"
+            textSize = 16f
             gravity = Gravity.CENTER
-            textSize = 14f
+            setTextColor(Color.WHITE)
         }
-        root.addView(statusView)
+        root.addView(status)
 
-        val actions = listOf(
-            "INICIAR JOGO" to { startGame() },
-            "SELECIONAR JOGO" to { pickFolder.launch(settings.gameTreeUri) },
-            "CONFIGURAÇÕES" to { showSettings() },
-            "CONTROLES" to { notImplemented("Controles touchscreen") },
-            "IDIOMAS" to { notImplemented("Sistema de idiomas") },
-            "GERENCIADOR DE ARQUIVOS" to { notImplemented("Gerenciador de arquivos") },
-            "SOBRE" to { showAbout() }
-        )
-        actions.forEach { (label, action) ->
-            root.addView(Button(this).apply {
-                text = label
-                setTextColor(Color.parseColor("#00E5FF"))
-                setBackgroundColor(Color.parseColor("#112A44"))
-                setOnClickListener { action() }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = 12
-            })
+        addButton(root, "SELECIONAR JOGO") {
+            picker.launch(null)
+        }
+
+        addButton(root, "ANALISAR ARQUIVOS") {
+            analyzeGame()
+        }
+
+        addButton(root, "MOTOR DE COMPATIBILIDADE") {
+            showReport(
+                "Wine: não integrado.\n" +
+                "Box64: não integrado.\n\n" +
+                "O analisador PE já identifica x86, x64 e ARM64.\n" +
+                "A execução Windows ainda precisa do ambiente Wine + Box64."
+            )
+        }
+
+        addButton(root, "SOBRE") {
+            showReport("SubDroid 0.2\nAnalisador de executáveis Windows para Android ARM64.")
         }
 
         setContentView(root)
-        refreshStatus()
     }
 
-    private fun refreshStatus() {
-        val uri = settings.gameTreeUri
-        statusView.text = if (uri == null) "Nenhum jogo selecionado" else "Pasta selecionada: ${uri.lastPathSegment}"
+    private fun addButton(
+        root: LinearLayout,
+        label: String,
+        action: () -> Unit
+    ) {
+        root.addView(Button(this).apply {
+            text = label
+            setTextColor(Color.CYAN)
+            setBackgroundColor(Color.rgb(15, 48, 75))
+            setOnClickListener { action() }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = 12
+        })
     }
 
-    private fun startGame() {
-        val uri = settings.gameTreeUri
+    private fun analyzeGame() {
+        val uri = gameUri
         if (uri == null) {
-            toast("Selecione a pasta do jogo primeiro.")
+            Toast.makeText(this, "Selecione a pasta do jogo.", Toast.LENGTH_SHORT).show()
             return
         }
-        val report = GameDetector.analyze(this, uri)
-        val result = GameLauncher(compat).start(report)
-        when (result) {
-            is LaunchResult.Started -> toast("Jogo iniciado.")
-            is LaunchResult.Failed -> AlertDialog.Builder(this)
-                .setTitle("Não foi possível iniciar")
-                .setMessage(result.reason)
-                .setPositiveButton("OK", null)
-                .show()
-        }
+
+        status.text = "Analisando executáveis e bibliotecas..."
+
+        Thread {
+            val results = PEAnalyzer.analyze(this, uri)
+
+            val report = buildString {
+                appendLine("ANÁLISE SUBDROID")
+                appendLine("====================")
+                appendLine("Arquivos encontrados: ${results.size}")
+                appendLine()
+
+                results.forEach {
+                    appendLine(it.name)
+                    appendLine("Arquitetura: ${it.architecture}")
+                    appendLine("PE: ${it.machine}")
+                    appendLine("Válido: ${if (it.valid) "Sim" else "Não"}")
+                    appendLine()
+                }
+
+                val x86 = results.count { it.architecture.startsWith("x86") }
+                val x64 = results.count { it.architecture.startsWith("x64") }
+                val arm = results.count { it.architecture == "ARM64" }
+
+                appendLine("RESUMO")
+                appendLine("x86: $x86")
+                appendLine("x64: $x64")
+                appendLine("ARM64: $arm")
+                appendLine()
+                appendLine("A análise identifica arquiteturas, mas não converte os binários.")
+            }
+
+            runOnUiThread {
+                status.text = "${results.size} arquivos analisados"
+                showReport(report)
+            }
+        }.start()
     }
 
-    private fun showSettings() {
-        val text = "Resolução salva: ${settings.resolution}\n" +
-            "FPS salvo: ${settings.fps}\n" +
-            "Qualidade salva: ${settings.quality}\n\n" +
-            "Estas opções só terão efeito quando a camada de compatibilidade aplicá-las. " +
-            "Nesta versão nenhuma camada está integrada, então nada é aplicado ainda."
-        showReport(text, "CONFIGURAÇÕES")
-    }
-
-    private fun showAbout() {
-        showReport(
-            "SubDroid 0.1.0\nLauncher para testar a instalação de PC do Subnautica com camada de compatibilidade.\n\n" +
-            "Não inclui arquivos do jogo nem conversão de executáveis.",
-            "SOBRE"
-        )
-    }
-
-    private fun notImplemented(feature: String) {
-        showReport("$feature ainda não está implementado nesta versão.", "Em desenvolvimento")
-    }
-
-    private fun showReport(text: String, title: String = "Análise da instalação") {
+    private fun showReport(text: String) {
         AlertDialog.Builder(this)
-            .setTitle(title)
+            .setTitle("SubDroid")
             .setMessage(text)
             .setPositiveButton("OK", null)
             .show()
     }
-
-    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 }
