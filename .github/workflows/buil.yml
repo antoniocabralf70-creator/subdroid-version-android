@@ -20,32 +20,34 @@ jobs:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Configurar Java 17
+      - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - name: Instalar Gradle
+      - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Localizar projeto
+      - name: Verificar projeto
         run: |
-          echo "Arquivos do repositório:"
-          ls -la
-          find . -maxdepth 3 -name "build.gradle.kts" -o -name "settings.gradle.kts"
+          echo "Verificando arquivos..."
+          test -f settings.gradle.kts
+          test -f app/build.gradle.kts
+          test -f app/src/main/cpp/CMakeLists.txt
+          test -f app/src/main/cpp/native-lib.cpp
 
       - name: Gerar Gradle Wrapper
         run: gradle wrapper --gradle-version 8.7
 
-      - name: Compilar APK
+      - name: Compilar APK ARM64
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: SubDroid-APK
+          name: SubDroid-ARM64
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
