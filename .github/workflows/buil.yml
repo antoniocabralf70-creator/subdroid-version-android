@@ -26,16 +26,21 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Verificar Android SDK
+      - name: Instalar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Localizar projeto
         run: |
-          echo "SDK: $ANDROID_HOME"
-          test -d "$ANDROID_HOME/platform-tools"
-          ls "$ANDROID_HOME"
+          echo "Arquivos do repositório:"
+          ls -la
+          find . -maxdepth 3 -name "build.gradle.kts" -o -name "settings.gradle.kts"
 
-      - name: Preparar Gradle
-        run: chmod +x ./gradlew
+      - name: Gerar Gradle Wrapper
+        run: gradle wrapper --gradle-version 8.7
 
-      - name: Compilar
+      - name: Compilar APK
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Publicar APK
