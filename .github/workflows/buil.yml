@@ -1,5 +1,5 @@
 
-name: Build SubDroid APK
+name: SubDroid - Build APK Atualizado
 
 on:
   push:
@@ -10,34 +10,37 @@ permissions:
 
 jobs:
   build:
+    name: Compilar SubDroid
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
+      - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
-      - name: Generate Gradle Wrapper
+      - name: Gerar Gradle Wrapper se necessário
         run: |
-          gradle wrapper --gradle-version 8.11.1
+          if [ ! -f gradlew ]; then
+            gradle wrapper --gradle-version 8.11.1
+          fi
           chmod +x gradlew
 
-      - name: Build SubDroid
-        run: ./gradlew assembleDebug
+      - name: Compilar APK
+        run: ./gradlew assembleDebug --stacktrace
 
-      - name: Upload APK
+      - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: SubDroid-APK
+          name: SubDroid-Atualizado
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
