@@ -8,16 +8,15 @@ on:
       - main
       - master
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-24.04
 
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-
     steps:
-      - name: Baixar projeto
+      - name: Baixar todos os arquivos
         uses: actions/checkout@v4
 
       - name: Configurar Java
@@ -26,28 +25,135 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Configurar Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME"
+          ls "$ANDROID_HOME"
+
+      - name: Encontrar projeto Android
+        id: project
+        run: |
+          PROJECT_DIR=""
+
+          while IFS= read -r file; do
+            DIR=$(dirname "$file")
+
+            if [ -f "$DIR/app/build.gradle" ] || \
+               [ -f "$DIR/app/build.gradle.kts" ]; then
+              PROJECT_DIR="$DIR"
+              break
+            fi
+
+            if [ -f "$DIR/build.gradle" ] || \
+               [ -f "$DIR/build.gradle.kts" ]; then
+              PROJECT_DIR="$DIR"
+              break
+            fi
+          done < <(find . -name settings.gradle.kts -o -name settings.gradle)
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERRO: projeto Gradle Android não encontrado."
+            find . -maxdepth 4 -type f
+            exit 1
+          fi
+
+          PROJECT_DIR=$(realpath "$PROJECT_DIR")
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+          echo "Projeto encontrado em: $PROJECT_DIR"
+
+      - name: Verificar arquivos do projeto
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          echo "=== Estrutura ==="
+          find . -maxdepth 4 -type f | sort
+
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Verificar projeto
+      - name: Preparar configurações Android
+        working-directory: ${{ steps.project.outputs.dir }}
         run: |
-          echo "Verificando arquivos..."
-          test -f settings.gradle.kts
-          test -f app/build.gradle.kts
-          test -f app/src/main/cpp/CMakeLists.txt
-          test -f app/src/main/cpp/native-lib.cpp
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
 
-      - name: Gerar Gradle Wrapper
-        run: gradle wrapper --gradle-version 8.7
+          root = Path("build.gradle.kts")
 
-      - name: Compilar APK ARM64
-        run: ./gradlew assembleDebug --stacktrace
+          if root.exists():
+              text = root.read_text()
 
-      - name: Publicar APK
+              text = re.sub(
+                  r'id\(["\']com\.android\.application["\']\)(?!\s+version)',
+                  'id("com.android.application") version "8.6.1" apply false',
+                  text
+              )
+
+              text = re.sub(
+                  r'id\(["\']org\.jetbrains\.kotlin\.android["\']\)(?!\s+version)',
+                  'id("org.jetbrains.kotlin.android") version "1.9.24" apply false',
+                  text
+              )
+
+              root.write_text(text)
+
+          settings = Path("settings.gradle.kts")
+
+          if settings.exists():
+              text = settings.read_text()
+
+              if "pluginManagement" not in text:
+                  text = """pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+
+          """ + text
+
+              settings.write_text(text)
+
+          print("Configuração verificada.")
+          PY
+
+      - name: Gerar Wrapper
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          if [ ! -f gradlew ]; then
+            gradle wrapper --gradle-version 8.7
+          fi
+          chmod +x gradlew
+
+      - name: Compilar todos os APKs
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          ./gradlew tasks --all
+          ./gradlew assembleDebug --stacktrace
+
+      - name: Localizar APKs
+        id: apk
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/apks"
+
+          find . -type f -path "*/build/outputs/apk/*/*.apk" \
+            -exec cp {} "$GITHUB_WORKSPACE/apks/" \;
+
+          if [ -z "$(ls -A "$GITHUB_WORKSPACE/apks")" ]; then
+            echo "Nenhum APK foi gerado."
+            exit 1
+          fi
+
+          ls -lh "$GITHUB_WORKSPACE/apks"
+
+      - name: Publicar APKs
         uses: actions/upload-artifact@v4
         with:
-          name: SubDroid-ARM64
-          path: app/build/outputs/apk/debug/*.apk
+          name: SubDroid-APK
+          path: apks/*.apk
           if-no-files-found: error
