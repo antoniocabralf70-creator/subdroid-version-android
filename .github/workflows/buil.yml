@@ -1,8 +1,10 @@
 
-name: SubDroid - Build APK Atualizado
+name: SubDroid - Build APK v2
 
 on:
   push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -10,14 +12,14 @@ permissions:
 
 jobs:
   build:
-    name: Compilar SubDroid
+    name: Compilar SubDroid Android
     runs-on: ubuntu-latest
 
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Configurar Java
+      - name: Configurar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -28,19 +30,28 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Gerar Gradle Wrapper se necessário
+      - name: Preparar Gradle Wrapper
         run: |
           if [ ! -f gradlew ]; then
             gradle wrapper --gradle-version 8.11.1
           fi
           chmod +x gradlew
 
+      - name: Verificar ambiente
+        run: ./gradlew --version
+
       - name: Compilar APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew --no-daemon clean assembleDebug
+
+      - name: Verificar APK
+        run: |
+          test -n "$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)"
+          ls -lh app/build/outputs/apk/debug/*.apk
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: SubDroid-Atualizado
+          name: SubDroid-v2-Android
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 14
