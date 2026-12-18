@@ -10,14 +10,13 @@ on:
 
 jobs:
   build:
-    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar repositório
+      - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Configurar Java 17
+      - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -27,20 +26,13 @@ jobs:
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Instalar SDK e NDK
-        run: |
-          sdkmanager "platform-tools"
-          sdkmanager "platforms;android-34"
-          sdkmanager "build-tools;34.0.0"
-          sdkmanager "ndk;27.2.12479018"
-
-      - name: Dar permissão ao Gradle
-        run: chmod +x ./gradlew
+      - name: Preparar Gradle
+        run: chmod +x gradlew
 
       - name: Compilar APK
         run: ./gradlew assembleDebug --stacktrace
 
-      - name: Publicar APK
+      - name: Salvar APK
         uses: actions/upload-artifact@v4
         with:
           name: SubDroid-APK
